@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DineDesk – Kitchen</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="restName">DineDesk</h1>
+    <p>Kitchen · live order queue, oldest first</p>
+  </div>
+  <nav id="nav"></nav>
+  <div class="me" id="me"></div>
+</header>
+
+<main>
+  <section class="wide">
+    <h2>Order queue
+      <span style="float:right; font-weight:400; font-size:13px">
+        <span id="counts"></span>
+        <button class="ghost small" id="refreshBtn">Refresh</button>
+      </span>
+    </h2>
+    <div class="tickets" id="tickets"></div>
+    <p class="hint">The queue refreshes by itself. Tickets older than 15 minutes turn red.</p>
+    <p class="warn" id="msg"></p>
+  </section>
+
+</main>
+
+<script src="/common.js"></script>
+<script>
+const NEXT_LABEL = { new: 'Start', preparing: 'Ready', ready: 'Served' };
+
+async function loadQueue() {
+  const r = await api('GET', '/api/kitchen/queue', undefined, true);
+  if (r.status !== 200) return flash($('msg'), r.data.error || 'Could not load the queue');
+
+  // Group the lines into one ticket per order.
+  const tickets = [];
+  for (const line of r.data) {
+    let t = tickets.find((x) => x.order_id === line.order_id);
+    if (!t) { t = { ...line, lines: [] }; tickets.push(t); }
+    t.lines.push(line);
+  }
+  const count = (s) => r.data.filter((l) => l.status === s).length;
+  $('counts').innerHTML = ['new', 'preparing', 'ready'].map((s) => `<span class="pill st-${s}">${count(s)} ${s}</span>`).join(' ');
+
+  $('tickets').innerHTML = tickets.length === 0
+    ? '<p class="hint">Nothing to cook. New orders appear here as soon as the cashier sends them.</p>'
+    : tickets.map((t) => {
+      const mins = minutesAgo(t.opened_at);
+      return `<div class="ticket ${mins >= 15 ? 'late' : ''}">
+        <h3><span>${t.order_type === 'dine_in' ? 'Table ' + escapeHtml(t.table_number ?? '?') : 'Pickup · ' + escapeHtml(t.customer_name)}</span>
+          <span class="muted">#${t.order_id}</span></h3>
+        <div class="when">${timeOf(t.opened_at)} · ${mins} min ago</div>
+        ${t.lines.map((l) => `<div class="line">
+          <span class="what"><b>${l.quantity}×</b> ${escapeHtml(l.name)}
+            ${l.special_instructions ? '<span class="note">' + escapeHtml(l.special_instructions) + '</span>' : ''}</span>
+          <span class="pill st-${l.status}">${l.status}</span>
+          <button class="small" data-adv="${l.id}">${NEXT_LABEL[l.status]}</button></div>`).join('')}
+      </div>`;
+    }).join('');
+
+  $('tickets').querySelectorAll('[data-adv]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    const res = await api('PATCH', `/api/kitchen/items/${b.dataset.adv}/advance`);
+    if (res.status !== 200) flash($('msg'), res.data.error);
+    loadQueue();
+  }));
+}
+
+$('refreshBtn').addEventListener('click', loadQueue);
+
+(async () => {
+  if (!(await initHeader())) return;
+  await loadQueue();
+  setInterval(loadQueue, 5000);
+})();
+</script>
+</body>
+</html>

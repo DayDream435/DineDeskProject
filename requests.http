@@ -1,0 +1,227 @@
+### DineDesk test requests (VS Code "REST Client" extension, or Postman)
+### The REST Client keeps the session cookie between requests, so log in first.
+
+### Log in as cashier
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "cashier", "password": "cashier1234" }
+
+### Who am I?
+GET http://localhost:3000/api/auth/me
+
+### Wrong password -> 401 with the same message as an unknown user
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "wrong" }
+
+### Injection in the login -> 401, nothing leaks
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "admin' OR '1'='1", "password": "x" }
+
+### Log in as cashier again
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "cashier", "password": "cashier1234" }
+
+### Cashier may NOT add a menu item -> 403
+POST http://localhost:3000/api/menu
+Content-Type: application/json
+
+{ "name": "Hack", "category": "Main", "base_price": 1 }
+
+### Tables for the grid
+GET http://localhost:3000/api/tables
+
+### New dine-in order (trigger marks table 2 occupied, trigger fills unit_price)
+POST http://localhost:3000/api/orders
+Content-Type: application/json
+
+{ "order_type": "dine_in", "table_id": 2,
+  "items": [ { "menu_item_id": 1, "quantity": 2 }, { "menu_item_id": 8, "quantity": 1, "special_instructions": "less sugar" } ] }
+
+### New pickup order
+POST http://localhost:3000/api/orders
+Content-Type: application/json
+
+{ "order_type": "pickup", "customer_name": "Mali", "customer_phone": "0812345678",
+  "items": [ { "menu_item_id": 4, "quantity": 1 } ] }
+
+### Sold-out item -> 400 from the trigger
+POST http://localhost:3000/api/orders
+Content-Type: application/json
+
+{ "order_type": "pickup", "customer_name": "Mali", "customer_phone": "0812345678",
+  "items": [ { "menu_item_id": 7, "quantity": 1 } ] }
+
+### Open orders
+GET http://localhost:3000/api/orders
+
+### One order with its lines
+GET http://localhost:3000/api/orders/1
+
+### Checkout while the food is NOT served yet -> 400 "Every item must be served before payment"
+POST http://localhost:3000/api/orders/1/checkout
+Content-Type: application/json
+
+{ "tip": 10, "discount": 5, "method": "cash", "cash_tendered": 500 }
+
+### Kitchen serves order 1: log in as kitchen, then advance each item new -> preparing -> ready -> served (3 calls per item)
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "kitchen", "password": "kitchen1234" }
+
+###
+PATCH http://localhost:3000/api/kitchen/items/1/advance
+
+###
+PATCH http://localhost:3000/api/kitchen/items/1/advance
+
+###
+PATCH http://localhost:3000/api/kitchen/items/1/advance
+
+###
+PATCH http://localhost:3000/api/kitchen/items/2/advance
+
+###
+PATCH http://localhost:3000/api/kitchen/items/2/advance
+
+###
+PATCH http://localhost:3000/api/kitchen/items/2/advance
+
+### Back to the cashier
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "cashier", "password": "cashier1234" }
+
+### Checkout -> CALL sp_checkout (everything served, but not enough cash -> 400)
+POST http://localhost:3000/api/orders/1/checkout
+Content-Type: application/json
+
+{ "tip": 10, "discount": 5, "method": "cash", "cash_tendered": 100 }
+
+### Checkout -> CALL sp_checkout (ok, change calculated)
+POST http://localhost:3000/api/orders/1/checkout
+Content-Type: application/json
+
+{ "tip": 10, "discount": 5, "method": "cash", "cash_tendered": 500 }
+
+### Cancel the pickup order (trigger trg_orders_after_delete for dine-in orders frees the table)
+DELETE http://localhost:3000/api/orders/2
+
+### Log in as kitchen
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "kitchen", "password": "kitchen1234" }
+
+### Kitchen may NOT read the cashier's orders -> 403
+GET http://localhost:3000/api/orders
+
+### Kitchen queue
+GET http://localhost:3000/api/kitchen/queue
+
+### Move an item to its next stage
+PATCH http://localhost:3000/api/kitchen/items/1/advance
+
+### Log in as admin
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "admin1234" }
+
+### Change a price -> trigger trg_menu_price_audit writes a row
+PUT http://localhost:3000/api/menu/1
+Content-Type: application/json
+
+{ "name": "Pad Thai", "category": "Main", "description": "Rice noodles, shrimp, tamarind sauce", "base_price": 99, "is_available": true }
+
+###
+GET http://localhost:3000/api/menu/price-history
+
+### Sales of today -> CALL sp_sales_summary
+GET http://localhost:3000/api/reports/sales
+
+### New staff account (password hashed with bcrypt)
+POST http://localhost:3000/api/users
+Content-Type: application/json
+
+{ "username": "nok", "full_name": "Nok Cashier", "role": "cashier", "password": "cashier1234" }
+
+###
+GET http://localhost:3000/api/users
+
+### Log out
+POST http://localhost:3000/api/auth/logout
+
+
+###############################################################################
+### DEMO: access control per role  - each block: log in, then one allowed + one refused call
+###############################################################################
+
+### Cashier logs in
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "cashier", "password": "cashier1234" }
+
+### Cashier ALLOWED: open orders -> 200
+GET http://localhost:3000/api/orders
+
+### Cashier REFUSED: staff accounts -> 403 "Access denied for role cashier"
+GET http://localhost:3000/api/users
+
+### Kitchen logs in
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "kitchen", "password": "kitchen1234" }
+
+### Kitchen ALLOWED: the kitchen queue -> 200
+GET http://localhost:3000/api/kitchen/queue
+
+### Kitchen REFUSED: tables -> 403
+GET http://localhost:3000/api/tables
+
+### Admin logs in
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "admin1234" }
+
+### Admin ALLOWED: staff accounts -> 200 (no password_hash in the reply)
+GET http://localhost:3000/api/users
+
+### Not logged in at all -> 401 "Please log in"  (log out first)
+POST http://localhost:3000/api/auth/logout
+
+###
+GET http://localhost:3000/api/orders
+
+###############################################################################
+### DEMO: errors - the browser gets a short message, the terminal gets the detail
+###############################################################################
+
+### (log in as admin first) Duplicate username -> 409 "That username is already taken"; terminal prints [DB error] ER_DUP_ENTRY ...
+POST http://localhost:3000/api/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "admin1234" }
+
+###
+POST http://localhost:3000/api/users
+Content-Type: application/json
+
+{ "username": "cashier", "full_name": "Duplicate Test", "role": "cashier", "password": "password123" }
+
+### Duplicate table number -> 409 "That table number already exists"; terminal prints [DB error] ER_DUP_ENTRY ...
+POST http://localhost:3000/api/tables
+Content-Type: application/json
+
+{ "table_number": "T1", "seat_capacity": 2, "section": "indoor" }

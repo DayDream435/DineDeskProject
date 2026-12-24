@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DineDesk – Admin</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="restName">DineDesk</h1>
+    <p>Admin · menu, tables, staff accounts and today's sales</p>
+  </div>
+  <nav id="nav"></nav>
+  <div class="me" id="me"></div>
+</header>
+
+<main>
+  <section class="wide">
+    <h2>Sales
+      <span style="float:right; width:170px"><input id="day" type="date"></span></h2>
+    <div class="stats" id="stats"></div>
+    <div class="row" style="align-items:start; margin-top:8px">
+      <div>
+        <h3>Top items</h3>
+        <table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Sales</th></tr></thead><tbody id="topRows"></tbody></table>
+      </div>
+      <div>
+        <h3>Latest payments</h3>
+        <div class="scroll" style="max-height:220px; overflow-y:auto"><table>
+          <thead><tr><th>Order</th><th>For</th><th>Method</th><th class="num">Total</th><th>Time</th></tr></thead>
+          <tbody id="payRows"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Menu items: full CRUD -->
+  <section class="wide">
+    <h2>Menu items</h2>
+    <form id="menuForm" autocomplete="off">
+      <input type="hidden" id="mId">
+      <div class="row">
+        <div><label for="mName">Name</label><input id="mName" maxlength="100" required></div>
+        <div><label for="mCat">Category</label><input id="mCat" maxlength="50" list="cats" required></div>
+        <div class="fit" style="width:110px"><label for="mPrice">Price (฿)</label><input id="mPrice" type="number" min="0" step="0.01" required></div>
+        <div><label for="mDesc">Description</label><input id="mDesc" maxlength="255"></div>
+        <div><label for="mPhoto">Photo (link or upload)</label><input id="mPhoto" maxlength="255"></div>
+        <div class="fit"><label><input type="checkbox" id="mAvail" checked> Available</label></div>
+      </div>
+      <datalist id="cats"></datalist>
+      <div class="actions" style="margin-top:8px">
+        <button type="submit" id="mSave">Add item</button>
+        <button type="button" class="ghost" id="mCancel" hidden>Cancel edit</button>
+      </div>
+      <p class="warn" id="mMsg"></p>
+    </form>
+    <div class="scroll" style="margin-top:8px"><table>
+      <thead><tr><th>ID</th><th>Name</th><th>Category</th><th>Description</th><th class="num">Price</th><th>Status</th><th></th></tr></thead>
+      <tbody id="menuRows"></tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Price changes</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Item</th><th class="num">Old</th><th class="num">New</th><th>When</th></tr></thead>
+      <tbody id="auditRows"></tbody>
+    </table></div>
+  </section>
+
+  <!-- Restaurant profile -->
+  <section>
+    <h2>Restaurant profile</h2>
+    <form id="profForm" autocomplete="off">
+      <label for="pName">Name</label><input id="pName" maxlength="100" required>
+      <label for="pAddr">Address</label><input id="pAddr" maxlength="255">
+      <label for="pLogo">Logo (link or upload)</label><input id="pLogo" maxlength="255">
+      <div style="margin-top:8px"><button type="submit">Save profile</button></div>
+      <p class="warn" id="pMsg"></p>
+    </form>
+  </section>
+
+  <!-- Payment QR code: admin uploads it, the cashier shows it when the method is QR -->
+  <section>
+    <h2>Payment QR code</h2>
+    <p class="hint" style="margin-top:0">The cashier shows this image when a guest pays by QR.</p>
+    <img id="qrPreview" class="qr" alt="Current payment QR code" hidden>
+    <p class="muted" id="qrNone">No QR code uploaded yet.</p>
+    <input type="file" id="qrFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+    <div class="actions" style="margin-top:8px">
+      <button type="button" id="qrUpload">Upload QR code</button>
+      <button type="button" class="ghost" id="qrRemove" hidden>Remove</button>
+    </div>
+    <p class="warn" id="qrMsg"></p>
+  </section>
+
+  <!-- Tables: full CRUD -->
+  <section>
+    <h2>Dining tables</h2>
+    <form id="tableForm" autocomplete="off">
+      <input type="hidden" id="tId">
+      <div class="row">
+        <div><label for="tNum">Number</label><input id="tNum" maxlength="10" required></div>
+        <div><label for="tSeats">Seats</label><input id="tSeats" type="number" min="1" max="50" required></div>
+        <div><label for="tSection">Section</label>
+          <select id="tSection"><option>indoor</option><option>outdoor</option><option>bar</option></select></div>
+        <div><label for="tStatus">Status</label>
+          <select id="tStatus"><option>available</option><option>occupied</option><option value="needs_bill">needs bill</option><option>reserved</option></select></div>
+      </div>
+      <div class="actions" style="margin-top:8px">
+        <button type="submit" id="tSave">Add table</button>
+        <button type="button" class="ghost" id="tCancel" hidden>Cancel edit</button>
+      </div>
+      <p class="warn" id="tMsg"></p>
+    </form>
+    <div class="scroll" style="margin-top:8px"><table>
+      <thead><tr><th>Table</th><th>Seats</th><th>Section</th><th>Status</th><th></th></tr></thead>
+      <tbody id="tableRows"></tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Staff accounts</h2>
+    <form id="userForm" autocomplete="off">
+      <input type="hidden" id="uId">
+      <div class="row">
+        <div><label for="uName">Username</label><input id="uName" maxlength="50" required></div>
+        <div><label for="uFull">Full name</label><input id="uFull" maxlength="100" required></div>
+      </div>
+      <div class="row">
+        <div><label for="uRole">Role</label>
+          <select id="uRole"><option>cashier</option><option>kitchen</option><option>admin</option></select></div>
+        <div><label for="uPass" id="uPassLabel">Password (8+ characters)</label><input id="uPass" type="password" autocomplete="new-password"></div>
+      </div>
+      <div class="actions" style="margin-top:8px">
+        <button type="submit" id="uSave">Add account</button>
+        <button type="button" class="ghost" id="uCancel" hidden>Cancel edit</button>
+      </div>
+      <p class="warn" id="uMsg"></p>
+    </form>
+    <div class="scroll" style="margin-top:8px"><table>
+      <thead><tr><th>User</th><th>Role</th><th>Created</th><th></th></tr></thead>
+      <tbody id="userRows"></tbody>
+    </table></div>
+  </section>
+
+</main>
+
+<script src="/common.js"></script>
+<script>
+let me = null, menu = [], tables = [], users = [];
+
+// ---- sales ----------------------------------------------------------------------
+async function loadSales() {
+  const r = await api('GET', '/api/reports/sales?day=' + encodeURIComponent($('day').value), undefined, true);
+  if (r.status !== 200) return;
+  const s = r.data.summary;
+  $('stats').innerHTML = [
+    ['Revenue (฿)', money(s.revenue)], ['Orders paid', s.orders_paid], ['Tips (฿)', money(s.tips)],
+    ['Discounts (฿)', money(s.discounts)], ['Cash / QR', s.cash_count + ' / ' + s.qr_count],
+  ].map(([k, v]) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`).join('');
+  $('topRows').innerHTML = r.data.top_items.length === 0
+    ? '<tr><td colspan="3" class="hint">No sales on this day</td></tr>'
+    : r.data.top_items.map((t) => `<tr><td>${escapeHtml(t.name)}</td><td class="num">${t.qty}</td><td class="num">${money(t.sales)}</td></tr>`).join('');
+
+  const p = await api('GET', '/api/reports/payments', undefined, true);
+  if (p.status !== 200) return;
+  $('payRows').innerHTML = p.data.length === 0
+    ? '<tr><td colspan="5" class="hint">No payments yet</td></tr>'
+    : p.data.map((x) => `<tr><td>#${x.order_id}</td>
+        <td>${x.order_type === 'dine_in' ? 'Table ' + escapeHtml(x.table_number ?? '?') : 'Pickup: ' + escapeHtml(x.customer_name)}</td>
+        <td>${x.method}</td><td class="num">${money(x.total)}</td><td>${timeOf(x.created_at)}</td></tr>`).join('');
+}
+
+// ---- menu ----------------------------------------------------------------------
+async function loadMenu() {
+  const r = await api('GET', '/api/menu');
+  if (r.status !== 200) return;
+  menu = r.data;
+  $('cats').innerHTML = [...new Set(menu.map((m) => m.category))].map((c) => `<option value="${escapeHtml(c)}">`).join('');
+  $('menuRows').innerHTML = menu.map((m) => `<tr>
+    <td>${m.id}</td><td>${m.photo_url ? `<img class="thumb-sm" src="${escapeHtml(m.photo_url)}" alt="" onerror="this.remove()">` : ''}${escapeHtml(m.name)}</td><td>${escapeHtml(m.category)}</td>
+    <td class="muted">${escapeHtml(m.description ?? '')}</td><td class="num">${money(m.base_price)}</td>
+    <td><span class="pill ${m.is_available ? 'good' : 'bad'}">${m.is_available ? 'available' : 'sold out'}</span></td>
+    <td class="actions">
+      <button class="ghost small" data-medit="${m.id}">Edit</button>
+      <button class="ghost small" data-mtog="${m.id}">${m.is_available ? 'Sold out' : 'Available'}</button>
+      <button class="danger small" data-mdel="${m.id}">Delete</button></td></tr>`).join('');
+  $('menuRows').querySelectorAll('[data-medit]').forEach((b) => b.addEventListener('click', () => editMenu(Number(b.dataset.medit))));
+  $('menuRows').querySelectorAll('[data-mtog]').forEach((b) => b.addEventListener('click', async () => {
+    const m = menu.find((x) => x.id === Number(b.dataset.mtog));
+    const res = await api('PATCH', `/api/menu/${m.id}/availability`, { is_available: !m.is_available });
+    flash($('mMsg'), res.data.message || res.data.error, res.status === 200);
+    loadMenu();
+  }));
+  $('menuRows').querySelectorAll('[data-mdel]').forEach((b) => b.addEventListener('click', async () => {
+    const m = menu.find((x) => x.id === Number(b.dataset.mdel));
+    if (!confirm('Delete ' + m.name + '?')) return;
+    const res = await api('DELETE', '/api/menu/' + m.id);
+    flash($('mMsg'), res.data.message || res.data.error, res.status === 200);
+    loadMenu();
+  }));
+}
+
+function editMenu(id) {
+  const m = menu.find((x) => x.id === id);
+  $('mId').value = m.id; $('mName').value = m.name; $('mCat').value = m.category; $('mPrice').value = m.base_price;
+  $('mDesc').value = m.description ?? ''; $('mPhoto').value = m.photo_url ?? ''; $('mPhoto').dispatchEvent(new Event('input')); $('mAvail').checked = !!m.is_available;
+  $('mSave').textContent = 'Save item #' + m.id; $('mCancel').hidden = false;
+  $('mName').focus();
+}
+function resetMenuForm() {
+  $('menuForm').reset(); $('mId').value = ''; $('mSave').textContent = 'Add item'; $('mCancel').hidden = true;
+}
+
+async function loadAudit() {
+  const r = await api('GET', '/api/menu/price-history', undefined, true);
+  if (r.status !== 200) return;
+  $('auditRows').innerHTML = r.data.length === 0
+    ? '<tr><td colspan="4" class="hint">No price changes yet</td></tr>'
+    : r.data.map((a) => `<tr><td>${escapeHtml(a.name)}</td><td class="num">${money(a.old_price)}</td>
+        <td class="num">${money(a.new_price)}</td><td>${new Date(a.changed_at).toLocaleString()}</td></tr>`).join('');
+}
+
+// ---- tables --------------------------------------------------------------------
+async function loadTables() {
+  const r = await api('GET', '/api/tables', undefined, true);
+  if (r.status !== 200) return;
+  tables = r.data;
+  $('tableRows').innerHTML = tables.map((t) => `<tr>
+    <td><b>${escapeHtml(t.table_number)}</b></td><td>${t.seat_capacity}</td><td>${t.section}</td>
+    <td><span class="pill st-${t.status}">${t.status.replace('_', ' ')}</span></td>
+    <td class="actions"><button class="ghost small" data-tedit="${t.id}">Edit</button>
+      <button class="danger small" data-tdel="${t.id}">Delete</button></td></tr>`).join('');
+  $('tableRows').querySelectorAll('[data-tedit]').forEach((b) => b.addEventListener('click', () => {
+    const t = tables.find((x) => x.id === Number(b.dataset.tedit));
+    $('tId').value = t.id; $('tNum').value = t.table_number; $('tSeats').value = t.seat_capacity;
+    $('tSection').value = t.section; $('tStatus').value = t.status;
+    $('tSave').textContent = 'Save table ' + t.table_number; $('tCancel').hidden = false;
+  }));
+  $('tableRows').querySelectorAll('[data-tdel]').forEach((b) => b.addEventListener('click', async () => {
+    const t = tables.find((x) => x.id === Number(b.dataset.tdel));
+    if (!confirm('Delete table ' + t.table_number + '?')) return;
+    const res = await api('DELETE', '/api/tables/' + t.id);
+    flash($('tMsg'), res.data.message || res.data.error, res.status === 200);
+    loadTables();
+  }));
+}
+function resetTableForm() {
+  $('tableForm').reset(); $('tId').value = ''; $('tSave').textContent = 'Add table'; $('tCancel').hidden = true;
+}
+
+// ---- users ---------------------------------------------------------------------
+async function loadUsers() {
+  const r = await api('GET', '/api/users', undefined, true);
+  if (r.status !== 200) return;
+  users = r.data;
+  $('userRows').innerHTML = users.map((u) => `<tr>
+    <td><b>${escapeHtml(u.username)}</b><br><small class="muted">${escapeHtml(u.full_name)}</small></td>
+    <td><span class="pill role-${u.role}">${u.role}</span></td>
+    <td>${new Date(u.created_at).toLocaleDateString()}</td>
+    <td class="actions"><button class="ghost small" data-uedit="${u.id}">Edit</button>
+      ${u.id === me.id ? '' : `<button class="danger small" data-udel="${u.id}">Delete</button>`}</td></tr>`).join('');
+  $('userRows').querySelectorAll('[data-uedit]').forEach((b) => b.addEventListener('click', () => {
+    const u = users.find((x) => x.id === Number(b.dataset.uedit));
+    $('uId').value = u.id; $('uName').value = u.username; $('uName').disabled = true;
+    $('uFull').value = u.full_name; $('uRole').value = u.role; $('uPass').value = '';
+    $('uPassLabel').textContent = 'New password (leave empty to keep)';
+    $('uSave').textContent = 'Save ' + u.username; $('uCancel').hidden = false;
+  }));
+  $('userRows').querySelectorAll('[data-udel]').forEach((b) => b.addEventListener('click', async () => {
+    const u = users.find((x) => x.id === Number(b.dataset.udel));
+    if (!confirm('Delete account ' + u.username + '?')) return;
+    const res = await api('DELETE', '/api/users/' + u.id);
+    flash($('uMsg'), res.data.message || res.data.error, res.status === 200);
+    loadUsers();
+  }));
+}
+function resetUserForm() {
+  $('userForm').reset(); $('uId').value = ''; $('uName').disabled = false;
+  $('uPassLabel').textContent = 'Password (8+ characters)';
+  $('uSave').textContent = 'Add account'; $('uCancel').hidden = true;
+}
+
+// ---- profile -------------------------------------------------------------------
+async function loadProfile() {
+  const r = await api('GET', '/api/profile', undefined, true);
+  if (r.status !== 200) return;
+  $('pName').value = r.data.name ?? ''; $('pAddr').value = r.data.address ?? ''; $('pLogo').value = r.data.logo_url ?? ''; $('pLogo').dispatchEvent(new Event('input'));
+}
+
+// ---- form submits --------------------------------------------------------------
+$('menuForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = {
+    name: $('mName').value, category: $('mCat').value, base_price: $('mPrice').value,
+    description: $('mDesc').value.trim() || null, photo_url: $('mPhoto').value.trim() || null, is_available: $('mAvail').checked,
+  };
+  const id = $('mId').value;
+  const r = id ? await api('PUT', '/api/menu/' + id, body) : await api('POST', '/api/menu', body);
+  flash($('mMsg'), r.data.message || r.data.error, r.status < 300);
+  if (r.status < 300) { resetMenuForm(); loadMenu(); loadAudit(); }
+});
+$('mCancel').addEventListener('click', resetMenuForm);
+
+$('tableForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = { table_number: $('tNum').value, seat_capacity: Number($('tSeats').value), section: $('tSection').value, status: $('tStatus').value };
+  const id = $('tId').value;
+  const r = id ? await api('PUT', '/api/tables/' + id, body) : await api('POST', '/api/tables', body);
+  flash($('tMsg'), r.data.message || r.data.error, r.status < 300);
+  if (r.status < 300) { resetTableForm(); loadTables(); }
+});
+$('tCancel').addEventListener('click', resetTableForm);
+
+$('userForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = $('uId').value;
+  const body = { username: $('uName').value, full_name: $('uFull').value, role: $('uRole').value, password: $('uPass').value };
+  const r = id ? await api('PUT', '/api/users/' + id, body) : await api('POST', '/api/users', body);
+  flash($('uMsg'), r.data.message || r.data.error, r.status < 300);
+  if (r.status < 300) { resetUserForm(); loadUsers(); }
+});
+$('uCancel').addEventListener('click', resetUserForm);
+
+$('profForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await api('PUT', '/api/profile', { name: $('pName').value, address: $('pAddr').value, logo_url: $('pLogo').value });
+  flash($('pMsg'), r.data.message || r.data.error, r.status === 200);
+  if (r.status === 200) { $('restName').textContent = $('pName').value.trim(); showLogo($('pLogo').value.trim()); }
+});
+
+// ---- payment QR code ------------------------------------------------------------
+async function loadQr() {
+  const r = await api('GET', '/api/uploads/qr', undefined, true);
+  const u = r.data && r.data.url;
+  $('qrPreview').hidden = !u; $('qrNone').hidden = !!u; $('qrRemove').hidden = !u;
+  if (u) $('qrPreview').src = u;
+}
+$('qrUpload').addEventListener('click', () => $('qrFile').click());
+$('qrFile').addEventListener('change', async () => {
+  const r = await uploadFile($('qrFile').files[0], '/api/uploads/qr');
+  $('qrFile').value = '';
+  flash($('qrMsg'), r.data.message || r.data.error, r.status === 200);
+  loadQr();
+});
+$('qrRemove').addEventListener('click', async () => {
+  const r = await api('DELETE', '/api/uploads/qr');
+  flash($('qrMsg'), r.data.message || r.data.error, r.status === 200);
+  loadQr();
+});
+attachUploader('mPhoto');
+attachUploader('pLogo');
+
+$('day').addEventListener('change', loadSales);
+
+(async () => {
+  me = await initHeader();
+  if (!me) return;
+  const now = new Date();
+  $('day').value = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  await Promise.all([loadSales(), loadMenu(), loadAudit(), loadTables(), loadUsers(), loadProfile(), loadQr()]);
+})();
+</script>
+</body>
+</html>

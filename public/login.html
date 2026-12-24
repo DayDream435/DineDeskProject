@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DineDesk – Log in</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card">
+    <header>
+      <h1 id="restName">DineDesk</h1>
+      <p>Restaurant POS · staff log in</p>
+    </header>
+    <form id="loginForm">
+      <label for="username">Username</label>
+      <input id="username" required autofocus autocomplete="username">
+      <label for="password">Password</label>
+      <input id="password" type="password" required autocomplete="current-password">
+      <p class="warn" id="msg"></p>
+      <button type="submit">Log in</button>
+    </form>
+  </div>
+</div>
+
+<script src="/common.js"></script>
+<script>
+// Already logged in? Go straight to this role's page.
+(async () => {
+  const me = await api('GET', '/api/auth/me', undefined, true);
+  if (me.status === 200) { location.href = me.data.home; return; }
+  const p = await api('GET', '/api/profile', undefined, true);
+  if (p.status === 200) { if (p.data.name) $('restName').textContent = p.data.name; showLogo(p.data.logo_url); }
+})();
+
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await api('POST', '/api/auth/login', { username: $('username').value.trim(), password: $('password').value });
+  if (r.status === 200) { location.href = r.data.home; return; }
+  flash($('msg'), r.data.error || 'Login failed');
+  $('password').value = '';
+  $('password').focus();
+});
+
+</script>
+</body>
+</html>

@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DineDesk – Cashier</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="restName">DineDesk</h1>
+    <p>Cashier · take orders, send them to the kitchen, take payment</p>
+  </div>
+  <nav id="nav"></nav>
+  <div class="me" id="me"></div>
+</header>
+
+<main>
+  <!-- 1. New order: dine-in (pick a table) or pickup (name + phone) -->
+  <section>
+    <h2>New order</h2>
+    <div class="toggle">
+      <button id="modeDine" class="on">Dine-in</button>
+      <button id="modePickup">Pickup</button>
+    </div>
+    <div id="dineBox">
+      <label>Pick an available table</label>
+      <div class="grid" id="tableGrid"></div>
+    </div>
+    <div id="pickupBox" hidden>
+      <div class="row">
+        <div><label for="custName">Customer name</label><input id="custName" maxlength="100"></div>
+        <div><label for="custPhone">Phone</label><input id="custPhone" maxlength="10" placeholder="0812345678"></div>
+      </div>
+    </div>
+    <h3>Menu</h3>
+    <input id="menuSearch" placeholder="Search the menu…">
+    <div class="menu-list" id="menuList" style="margin-top:6px"></div>
+  </section>
+
+  <!-- 2. Cart -->
+  <section>
+    <h2>Cart <span class="ex" id="cartFor">no table picked</span></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Item</th><th style="width:70px">Qty</th><th>Note</th><th class="num">Line</th><th></th></tr></thead>
+      <tbody id="cartRows"></tbody>
+    </table></div>
+    <div class="totals"><div class="grand"><span>Subtotal</span><span id="cartTotal">0.00</span></div></div>
+    <div class="actions" style="margin-top:10px">
+      <button id="sendBtn">Send to kitchen</button>
+      <button class="ghost" id="clearCart">Clear cart</button>
+    </div>
+    <p class="warn" id="cartMsg"></p>
+  </section>
+
+  <!-- 3. Open orders -->
+  <section>
+    <h2>Open orders <button class="ghost small" id="refreshBtn" style="float:right">Refresh</button></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>#</th><th>For</th><th>Opened</th><th>Kitchen</th><th class="num">Subtotal</th><th></th></tr></thead>
+      <tbody id="openRows"></tbody>
+    </table></div>
+  </section>
+
+  <!-- 4. One order: change it, cancel it, pay it -->
+  <section id="detailBox">
+    <h2>Order <span id="detailTitle">–</span></h2>
+    <p class="hint" id="detailEmpty">Pick an order on the left.</p>
+    <div id="detail" hidden>
+      <div class="scroll"><table>
+        <thead><tr><th>Item</th><th style="width:70px">Qty</th><th>Kitchen</th><th class="num">Line</th><th></th></tr></thead>
+        <tbody id="detailRows"></tbody>
+      </table></div>
+      <div class="row" style="margin-top:8px">
+        <div><label for="addItem">Add an item</label><select id="addItem"></select></div>
+        <div class="fit" style="width:70px"><label for="addQty">Qty</label><input id="addQty" type="number" min="1" max="50" value="1"></div>
+        <div class="fit"><button id="addBtn">Add</button></div>
+      </div>
+
+      <h3>Checkout</h3>
+      <div class="row">
+        <div><label for="tip">Tip</label><input id="tip" type="number" min="0" step="0.01" value="0"></div>
+        <div><label for="discount">Discount</label><input id="discount" type="number" min="0" step="0.01" value="0"></div>
+        <div><label for="method">Method</label>
+          <select id="method"><option value="cash">Cash</option><option value="qr">QR</option></select></div>
+        <div id="cashBox"><label for="cash">Cash received</label><input id="cash" type="number" min="0" step="0.01"></div>
+      </div>
+      <div id="qrBox" class="qr-box" hidden>
+        <img id="qrImg" class="qr" alt="Payment QR code" hidden>
+        <p class="warn" id="qrMissing" hidden>No QR code uploaded yet. Ask the admin to add one (Admin page, Payment QR code).</p>
+        <p class="hint" style="text-align:center">Scan to pay <b id="qrAmt"></b></p>
+      </div>
+      <div class="totals">
+        <div><span>Subtotal</span><span id="pSub">0.00</span></div>
+        <div><span>+ Tip</span><span id="pTip">0.00</span></div>
+        <div><span>− Discount</span><span id="pDisc">0.00</span></div>
+        <div class="grand"><span>Total</span><span id="pTotal">0.00</span></div>
+        <div id="changeRow"><span>Change</span><span id="pChange">–</span></div>
+      </div>
+      <div class="actions" style="margin-top:10px">
+        <button id="payBtn">Take payment</button>
+        <button class="ghost" id="billBtn">Guest asked for the bill</button>
+        <button class="danger" id="cancelBtn">Cancel order</button>
+      </div>
+      <p class="warn" id="payHint"></p>
+      <p class="warn" id="detailMsg"></p>
+    </div>
+    <div id="receipt" hidden></div>
+  </section>
+
+</main>
+
+<script src="/common.js"></script>
+<script>
+let mode = 'dine_in';
+let pickedTable = null;          // { id, table_number }
+let tables = [];
+let menu = [];
+let cart = [];                   // { menu_item_id, name, price, quantity, note }
+let current = null;              // the order open in the detail box
+
+// ---- tables + menu -----------------------------------------------------------
+async function loadTables() {
+  const r = await api('GET', '/api/tables', undefined, true);
+  if (r.status !== 200) return;
+  tables = r.data;
+  if (pickedTable && !tables.some((t) => t.id === pickedTable.id && t.status === 'available')) pickedTable = null;
+  $('tableGrid').innerHTML = tables.map((t) => {
+    const free = t.status === 'available';
+    const cls = free ? 'available' + (pickedTable && pickedTable.id === t.id ? ' picked' : '') : 'busy';
+    return `<div class="tile ${cls}" data-id="${t.id}">
+      <b>${escapeHtml(t.table_number)}</b>
+      <small>${t.seat_capacity} seats · ${t.section}</small><br>
+      <span class="pill st-${t.status}">${t.status.replace('_', ' ')}</span></div>`;
+  }).join('');
+  $('tableGrid').querySelectorAll('.tile').forEach((el) => el.addEventListener('click', () => {
+    const t = tables.find((x) => x.id === Number(el.dataset.id));
+    if (t.status === 'available') { pickedTable = t; loadTables(); renderCart(); }
+    else if (t.open_order_id) openOrder(t.open_order_id);
+  }));
+}
+
+async function loadMenu() {
+  const r = await api('GET', '/api/menu');
+  if (r.status !== 200) return;
+  menu = r.data;
+  renderMenu();
+  $('addItem').innerHTML = menu.filter((m) => m.is_available)
+    .map((m) => `<option value="${m.id}">${escapeHtml(m.name)} – ${money(m.base_price)}</option>`).join('');
+}
+
+function renderMenu() {
+  const q = $('menuSearch').value.trim().toLowerCase();
+  let html = '', cat = null;
+  for (const m of menu.filter((x) => !q || x.name.toLowerCase().includes(q) || x.category.toLowerCase().includes(q))) {
+    if (m.category !== cat) { cat = m.category; html += `<div class="cat">${escapeHtml(cat)}</div>`; }
+    html += `<div class="item ${m.is_available ? '' : 'off'}">${m.photo_url ? `<img class="thumb-sm" src="${escapeHtml(m.photo_url)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span>${escapeHtml(m.name)}
+      ${m.is_available ? '' : '<span class="tag">sold out</span>'}</span>
+      <b>${money(m.base_price)}</b>
+      <button class="small" data-add="${m.id}" ${m.is_available ? '' : 'disabled'}>+</button></div>`;
+  }
+  $('menuList').innerHTML = html || '<p class="hint" style="padding:8px">No items</p>';
+  $('menuList').querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => addToCart(Number(b.dataset.add))));
+}
+
+// ---- cart ----------------------------------------------------------------------
+function addToCart(id) {
+  const m = menu.find((x) => x.id === id);
+  const line = cart.find((c) => c.menu_item_id === id && !c.note);
+  if (line) line.quantity = Math.min(50, line.quantity + 1);
+  else cart.push({ menu_item_id: id, name: m.name, price: m.base_price, quantity: 1, note: '' });
+  renderCart();
+}
+
+function renderCart() {
+  $('cartFor').textContent = mode === 'pickup' ? 'pickup' : (pickedTable ? 'table ' + pickedTable.table_number : 'no table picked');
+  $('cartRows').innerHTML = cart.length === 0
+    ? '<tr><td colspan="5" class="hint">Tap + on a menu item</td></tr>'
+    : cart.map((c, i) => `<tr>
+        <td>${escapeHtml(c.name)}</td>
+        <td><input type="number" min="1" max="50" value="${c.quantity}" data-qty="${i}"></td>
+        <td><input value="${escapeHtml(c.note)}" maxlength="255" placeholder="e.g. no chili" data-note="${i}"></td>
+        <td class="num">${money(c.price * c.quantity)}</td>
+        <td><button class="ghost small" data-del="${i}">✕</button></td></tr>`).join('');
+  $('cartTotal').textContent = money(cart.reduce((s, c) => s + c.price * c.quantity, 0));
+  $('cartRows').querySelectorAll('[data-qty]').forEach((el) => el.addEventListener('change', () => {
+    cart[el.dataset.qty].quantity = Math.max(1, Math.min(50, Math.floor(Number(el.value)) || 1));
+    renderCart();
+  }));
+  $('cartRows').querySelectorAll('[data-note]').forEach((el) => el.addEventListener('input', () => { cart[el.dataset.note].note = el.value; }));
+  $('cartRows').querySelectorAll('[data-del]').forEach((el) => el.addEventListener('click', () => { cart.splice(el.dataset.del, 1); renderCart(); }));
+}
+
+function setMode(m) {
+  mode = m;
+  $('modeDine').classList.toggle('on', m === 'dine_in');
+  $('modePickup').classList.toggle('on', m === 'pickup');
+  $('dineBox').hidden = m !== 'dine_in';
+  $('pickupBox').hidden = m !== 'pickup';
+  renderCart();
+}
+
+async function sendOrder() {
+  // Quick checks in the browser; the server checks everything again.
+  if (cart.length === 0) return flash($('cartMsg'), 'The cart is empty');
+  if (mode === 'dine_in' && !pickedTable) return flash($('cartMsg'), 'Pick a table first');
+  const body = {
+    order_type: mode,
+    items: cart.map((c) => ({ menu_item_id: c.menu_item_id, quantity: c.quantity, special_instructions: c.note.trim() || null })),
+  };
+  if (mode === 'dine_in') body.table_id = pickedTable.id;
+  else { body.customer_name = $('custName').value; body.customer_phone = $('custPhone').value.trim(); }
+
+  $('sendBtn').disabled = true;
+  const r = await api('POST', '/api/orders', body);
+  $('sendBtn').disabled = false;
+  if (r.status !== 201) return flash($('cartMsg'), r.data.error || 'Could not send the order');
+  flash($('cartMsg'), 'Order #' + r.data.id + ' sent to the kitchen', true);
+  cart = []; pickedTable = null; $('custName').value = ''; $('custPhone').value = '';
+  renderCart();
+  await Promise.all([loadTables(), loadOpen()]);
+}
+
+// ---- open orders -------------------------------------------------------------
+const orderFor = (o) => o.order_type === 'dine_in'
+  ? 'Table ' + escapeHtml(o.table_number ?? '?')
+  : 'Pickup: ' + escapeHtml(o.customer_name) + ' <span class="muted">' + escapeHtml(o.customer_phone) + '</span>';
+
+async function loadOpen() {
+  const r = await api('GET', '/api/orders', undefined, true);
+  if (r.status !== 200) return;
+  $('openRows').innerHTML = r.data.length === 0
+    ? '<tr><td colspan="6" class="hint">No open orders</td></tr>'
+    : r.data.map((o) => `<tr class="${current && current.id === o.id ? 'picked' : ''}">
+        <td>${o.id}</td><td>${orderFor(o)}
+          ${o.table_status === 'needs_bill' ? '<span class="pill st-needs_bill">bill</span>' : ''}</td>
+        <td>${timeOf(o.opened_at)}</td>
+        <td>${o.not_served === 0 ? '<span class="pill st-served">all served</span>' : o.not_served + ' to go'}</td>
+        <td class="num">${money(o.subtotal)}</td>
+        <td><button class="small" data-open="${o.id}">Open</button></td></tr>`).join('');
+  $('openRows').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openOrder(Number(b.dataset.open))));
+}
+
+// ---- one order --------------------------------------------------------------
+async function openOrder(id, quiet) {
+  const r = await api('GET', '/api/orders/' + id, undefined, quiet);
+  if (r.status !== 200) return;
+  current = r.data;
+  $('receipt').hidden = true;
+  $('detailEmpty').hidden = true;
+  $('detail').hidden = false;
+  $('detailTitle').innerHTML = '#' + current.id + ' · ' + orderFor(current);
+  $('detailRows').innerHTML = current.items.length === 0
+    ? '<tr><td colspan="5" class="hint">No items</td></tr>'
+    : current.items.map((it) => {
+      const editable = it.status === 'new';
+      return `<tr>
+        <td>${escapeHtml(it.name)}${it.special_instructions ? '<br><small class="muted">' + escapeHtml(it.special_instructions) + '</small>' : ''}</td>
+        <td>${editable ? `<input type="number" min="1" max="50" value="${it.quantity}" data-iq="${it.id}">` : it.quantity}</td>
+        <td><span class="pill st-${it.status}">${it.status}</span></td>
+        <td class="num">${money(it.line_total)}</td>
+        <td>${editable ? `<button class="ghost small" data-idel="${it.id}">✕</button>` : ''}</td></tr>`;
+    }).join('');
+  $('detailRows').querySelectorAll('[data-iq]').forEach((el) => el.addEventListener('change', async () => {
+    const it = current.items.find((x) => x.id === Number(el.dataset.iq));
+    const res = await api('PUT', `/api/orders/${current.id}/items/${it.id}`, { quantity: Number(el.value), special_instructions: it.special_instructions });
+    if (res.status !== 200) flash($('detailMsg'), res.data.error);
+    refreshAll();
+  }));
+  $('detailRows').querySelectorAll('[data-idel]').forEach((el) => el.addEventListener('click', async () => {
+    const res = await api('DELETE', `/api/orders/${current.id}/items/${el.dataset.idel}`);
+    if (res.status !== 200) flash($('detailMsg'), res.data.error);
+    refreshAll();
+  }));
+  $('billBtn').hidden = current.order_type !== 'dine_in';
+  preview();
+  loadOpen();
+}
+
+// Live preview of the bill; the server calculates the real numbers at checkout.
+function preview() {
+  if (!current) return;
+  const sub = current.items.reduce((s, it) => s + Number(it.line_total), 0);
+  const tip = Number($('tip').value) || 0;
+  const disc = Number($('discount').value) || 0;
+  const total = sub + tip - disc;
+  $('pSub').textContent = money(sub);
+  $('pTip').textContent = money(tip);
+  $('pDisc').textContent = money(disc);
+  $('pTotal').textContent = money(total);
+  const cash = $('method').value === 'cash';
+  $('cashBox').hidden = !cash;
+  $('changeRow').hidden = !cash;
+  $('qrBox').hidden = cash;
+  $('qrAmt').textContent = money(total);
+  // Payment is locked until the kitchen has marked every item as served (the server checks this too).
+  const notServed = current.items.filter((it) => it.status !== 'served').length;
+  $('payBtn').disabled = notServed > 0;
+  $('payHint').textContent = notServed > 0
+    ? `Payment is locked: ${notServed} item${notServed > 1 ? 's are' : ' is'} not served yet. The kitchen must mark every item as served first.`
+    : '';
+  const given = Number($('cash').value);
+  $('pChange').textContent = cash && $('cash').value !== '' ? (given >= total ? money(given - total) : 'not enough') : '–';
+}
+
+async function loadQr() {
+  const r = await api('GET', '/api/uploads/qr', undefined, true);
+  const u = r.data && r.data.url;
+  $('qrImg').hidden = !u; $('qrMissing').hidden = !!u;
+  if (u) $('qrImg').src = u;
+}
+
+async function pay() {
+  const body = {
+    tip: Number($('tip').value) || 0,
+    discount: Number($('discount').value) || 0,
+    method: $('method').value,
+    cash_tendered: $('method').value === 'cash' ? $('cash').value : null,
+  };
+  const r = await api('POST', `/api/orders/${current.id}/checkout`, body);
+  if (r.status !== 200) return flash($('detailMsg'), r.data.error || 'Payment failed');
+  const p = r.data.payment;
+  $('detail').hidden = true;
+  $('receipt').hidden = false;
+  $('receipt').innerHTML = `<p class="ok">Paid · order #${p.order_id} · ${p.method.toUpperCase()}</p>
+    <div class="totals">
+      <div><span>Subtotal</span><span>${money(p.subtotal)}</span></div>
+      <div><span>+ Tip</span><span>${money(p.tip_amount)}</span></div>
+      <div><span>− Discount</span><span>${money(p.discount_amount)}</span></div>
+      <div class="grand"><span>Total</span><span>${money(p.total)}</span></div>
+      ${p.method === 'cash' ? `<div><span>Cash</span><span>${money(p.cash_tendered)}</span></div>
+      <div class="grand"><span>Change</span><span>${money(p.change_due)}</span></div>` : ''}
+    </div><p class="hint">The table is free again.</p>`;
+  current = null;
+  $('tip').value = 0; $('discount').value = 0; $('cash').value = '';
+  await Promise.all([loadTables(), loadOpen()]);
+}
+
+async function refreshAll() {
+  await Promise.all([loadTables(), loadOpen()]);
+  if (current) await openOrder(current.id);
+}
+
+$('modeDine').addEventListener('click', () => setMode('dine_in'));
+$('modePickup').addEventListener('click', () => setMode('pickup'));
+$('menuSearch').addEventListener('input', renderMenu);
+$('sendBtn').addEventListener('click', sendOrder);
+$('clearCart').addEventListener('click', () => { cart = []; renderCart(); });
+$('refreshBtn').addEventListener('click', refreshAll);
+['tip', 'discount', 'cash'].forEach((id) => $(id).addEventListener('input', preview));
+$('method').addEventListener('change', () => { preview(); if ($('method').value === 'qr') loadQr(); });
+$('payBtn').addEventListener('click', pay);
+$('addBtn').addEventListener('click', async () => {
+  const r = await api('POST', `/api/orders/${current.id}/items`, { menu_item_id: Number($('addItem').value), quantity: Number($('addQty').value) });
+  if (r.status !== 201) flash($('detailMsg'), r.data.error);
+  $('addQty').value = 1;
+  refreshAll();
+});
+$('billBtn').addEventListener('click', async () => {
+  const r = await api('PATCH', `/api/orders/${current.id}/request-bill`);
+  flash($('detailMsg'), r.data.message || r.data.error, r.status === 200);
+  refreshAll();
+});
+$('cancelBtn').addEventListener('click', async () => {
+  if (!confirm('Cancel order #' + current.id + '? Its items are removed too.')) return;
+  const r = await api('DELETE', '/api/orders/' + current.id);
+  if (r.status !== 200) return flash($('detailMsg'), r.data.error);
+  current = null;
+  $('detail').hidden = true;
+  $('detailEmpty').hidden = false;
+  $('detailTitle').textContent = '–';
+  flash($('cartMsg'), 'Order cancelled, the table is free again', true);
+  refreshAll();
+});
+
+(async () => {
+  if (!(await initHeader())) return;
+  renderCart();
+  await Promise.all([loadMenu(), loadTables(), loadOpen(), loadQr()]);
+  setInterval(() => {
+    loadTables(); loadOpen();
+    // re-read the open order so the Take payment button unlocks once the kitchen marks the last item served
+    if (current && !document.activeElement.matches('[data-iq]')) openOrder(current.id, true);
+  }, 10000);   // keep the grid live
+})();
+</script>
+</body>
+</html>
